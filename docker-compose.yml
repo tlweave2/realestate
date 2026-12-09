@@ -1,3 +1,18 @@
+# Plain server: ./deploy/install.sh does everything below for you.
+# By hand: cp .env.example .env, fill in DB_PASSWORD and CRM_PASSWORD, then docker compose up -d --build.
+# With DOMAIN set and COMPOSE_PROFILES=https in .env, Caddy serves the app over HTTPS on ports 80 and 443.
+x-app-env: &app-env
+  DATABASE_URL: postgres://crm:${DB_PASSWORD:?set DB_PASSWORD in .env}@db:5432/crm
+  CRM_PASSWORD: ${CRM_PASSWORD:?set CRM_PASSWORD in .env}
+  CRM_API_KEY: ${CRM_API_KEY:-}
+  REAPI_KEY: ${REAPI_KEY:-}
+  MAX_UNITS: ${MAX_UNITS:-3}
+  TARGET_COUNTY: ${TARGET_COUNTY:-Monterey}
+  COUNTY_GIS_ENABLED: ${COUNTY_GIS_ENABLED:-false}
+  COUNTY_GIS_DELAY_MS: ${COUNTY_GIS_DELAY_MS:-1000}
+  REAPI_MAX_PER_RUN: ${REAPI_MAX_PER_RUN:-0}
+  REAPI_ENRICH_MAX: ${REAPI_ENRICH_MAX:-0}
+
 services:
   db:
     image: postgres:16
@@ -7,21 +22,48 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       POSTGRES_DB: crm
     volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm -d crm"]
+      interval: 5s
+      retries: 20
+
   app:
     build: .
+    image: wholesale-crm
     restart: unless-stopped
-    depends_on: [db]
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://crm:${DB_PASSWORD}@db:5432/crm
-    ports: ["3000:3000"]
+    depends_on:
+      db: { condition: service_healthy }
+    environment: *app-env
+    # Open to the world on port 3000 unless APP_BIND=127.0.0.1 (the installer sets that when Caddy serves HTTPS).
+    ports: ["${APP_BIND:-0.0.0.0}:${APP_PORT:-3000}:3000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      start_period: 40s
+      retries: 6
+
   worker:
-    build: .
+    image: wholesale-crm
+    restart: unless-stopped
+    depends_on:
+      app: { condition: service_healthy }
+    environment: *app-env
+    command: ["npx", "tsx", "scripts/worker.ts"]
+
+  caddy:
+    image: caddy:2
+    profiles: [https]
     restart: unless-stopped
     depends_on: [app]
-    env_file: .env
     environment:
-      DATABASE_URL: postgres://crm:${DB_PASSWORD}@db:5432/crm
-    command: ["npx", "tsx", "scripts/worker.ts"]
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:

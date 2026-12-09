@@ -4,14 +4,30 @@ Ranks homes of up to 3 units (a setting) by how likely a deal is: pre-foreclosur
 
 ## Run it
 
+### On Coolify (the easy way)
+
+1. In Coolify: **+ New** > **Public Repository**, paste `https://github.com/tlweave2/realestate`, branch `main`.
+2. Build Pack: **Docker Compose**. Docker Compose Location: `/docker-compose.coolify.yml`.
+3. On the **app** service, set the domain (for example `https://crm.yourdomain.com`). Point that name's DNS at the server.
+4. Under **Environment Variables**, fill in `CRM_PASSWORD`. Add `REAPI_KEY` when there's an account, and `CRM_API_KEY` if another app will use the API. Coolify makes the database password itself.
+5. **Deploy**. Coolify builds the image, starts Postgres, the app and the worker, and gets the HTTPS certificate.
+
+To redeploy on every push, turn on the webhook or GitHub App in the resource's settings, or press Redeploy.
+
+### On a plain server with Docker
+
 ```
-cp .env.example .env        # set DB_PASSWORD, CRM_PASSWORD; leave REAPI_KEY empty until there's an account
-docker compose up -d --build
+git clone https://github.com/tlweave2/realestate && cd realestate
+sh deploy/install.sh crm.yourdomain.com     # leave off the domain for plain http on port 3000
 ```
 
-The app container brings the tables up to date on start (`npm run db:migrate`). The `worker` container rescores every night at 2 AM and runs the target finder every Monday at 3 AM, Pacific time. Open http://SERVER:3000 and sign in with any user name and `CRM_PASSWORD`.
+It installs Docker if it's missing, makes `.env` with random passwords, starts everything (Caddy gets the HTTPS certificate when a domain is given) and prints the address, password and API key. Run it again to update. The same stack by hand: `cp .env.example .env`, fill it in, `docker compose up -d --build`.
 
-Deploying from GitHub: add repository secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DB_PASSWORD`, `CRM_PASSWORD`, and optionally `CRM_API_KEY` and `REAPI_KEY`, then run Actions > Deploy. Settings that aren't secret (`COUNTY_GIS_ENABLED`, `REAPI_MAX_PER_RUN`, `REAPI_ENRICH_MAX`, `MAX_UNITS`) go under repository variables. CI runs type checks, tests and a build on every push.
+GitHub Actions can also deploy to a plain server over SSH: add repository secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DB_PASSWORD`, `CRM_PASSWORD`, and optionally `CRM_API_KEY` and `REAPI_KEY`, then run Actions > Deploy. Settings that aren't secret (`DOMAIN`, `COUNTY_GIS_ENABLED`, `REAPI_MAX_PER_RUN`, `REAPI_ENRICH_MAX`, `MAX_UNITS`) go under repository variables.
+
+### What runs
+
+The app brings the tables up to date on start. The worker rescores every night at 2 AM and runs the target finder every Monday at 3 AM, Pacific time. Sign in with any user name and `CRM_PASSWORD`. `/healthz` is an open health check for monitors. CI type checks, tests and builds on every push, and also builds the Docker image and starts the whole stack to check it answers.
 
 Local development: `npm install`, point `DATABASE_URL` at a Postgres 16, then `npm run db:migrate` and `npm run dev`. Tests: `npm test`. Made-up sample homes for clicking around a local test database: `npm run test:fixtures` (refuses to run against anything but localhost).
 

@@ -26,4 +26,4 @@ export function middleware(req: NextRequest) {
   return new NextResponse("Login required", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="crm"' } });
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|healthz).*)"] };

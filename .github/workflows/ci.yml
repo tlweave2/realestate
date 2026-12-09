@@ -15,3 +15,25 @@ jobs:
       - run: npm run build
         env:
           DATABASE_URL: postgres://unused@localhost:5432/unused
+  docker:
+    # Builds the real image and starts the whole stack the way a server would, then checks it answers.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: |
+          cp .env.example .env
+          sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=ci-db-pass|; s|^CRM_PASSWORD=.*|CRM_PASSWORD=ci-pass|" .env
+          docker compose up -d --build
+          for i in $(seq 60); do [ "$(docker compose ps app --format '{{.Health}}')" = healthy ] && break; sleep 3; done
+          docker compose ps
+      - name: Check it answers
+        run: |
+          curl -fsS http://127.0.0.1:3000/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)" = 401
+          curl -fsS -u logan:ci-pass http://127.0.0.1:3000/ -o /dev/null
+          curl -fsS -u logan:ci-pass http://127.0.0.1:3000/api/v1/health
+          docker compose ps worker --format '{{.State}}' | grep -q running
+      - name: Logs
+        if: always()
+        run: docker compose logs --tail 80

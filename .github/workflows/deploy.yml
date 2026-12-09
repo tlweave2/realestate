@@ -1,7 +1,7 @@
-# Deploys to your own server over SSH with docker compose. Runs by hand (Actions > Deploy > Run workflow).
+# For Coolify you don't need this; see README. Deploys to your own server over SSH with docker compose. Runs by hand (Actions > Deploy > Run workflow).
 # Needs these repository secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DB_PASSWORD, CRM_PASSWORD.
 # Optional secrets: CRM_API_KEY, REAPI_KEY. Optional variables (not secret): COUNTY_GIS_ENABLED,
-# REAPI_MAX_PER_RUN, REAPI_ENRICH_MAX, MAX_UNITS. Paid pulls stay off until those caps are set above 0.
+# REAPI_MAX_PER_RUN, REAPI_ENRICH_MAX, MAX_UNITS, DOMAIN (turns on HTTPS). Paid pulls stay off until those caps are set above 0.
 name: Deploy
 on:
   workflow_dispatch:
@@ -30,6 +30,9 @@ jobs:
           COUNTY_GIS_ENABLED=${{ vars.COUNTY_GIS_ENABLED || 'false' }}
           REAPI_MAX_PER_RUN=${{ vars.REAPI_MAX_PER_RUN || '0' }}
           REAPI_ENRICH_MAX=${{ vars.REAPI_ENRICH_MAX || '0' }}
+          DOMAIN=${{ vars.DOMAIN }}
+          COMPOSE_PROFILES=${{ vars.DOMAIN && 'https' || '' }}
+          APP_BIND=${{ vars.DOMAIN && '127.0.0.1' || '0.0.0.0' }}
           ENV
           sed -i 's/^ *//' .env
       - name: Copy and start

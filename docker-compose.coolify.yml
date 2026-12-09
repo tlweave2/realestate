@@ -1,0 +1,59 @@
+# For Coolify: New Resource > Public or Private Repository > Build Pack "Docker Compose",
+# Docker Compose Location "/docker-compose.coolify.yml". Set a domain on the "app" service,
+# fill in CRM_PASSWORD under Environment Variables, then Deploy. Coolify makes the database password itself.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_DB}
+      POSTGRES_DB: crm
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm -d crm"]
+      interval: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      - SERVICE_URL_APP_3000
+      - DATABASE_URL=postgres://crm:${SERVICE_PASSWORD_DB}@db:5432/crm
+      - CRM_PASSWORD=${CRM_PASSWORD:?}
+      - CRM_API_KEY=${CRM_API_KEY:-}
+      - REAPI_KEY=${REAPI_KEY:-}
+      - MAX_UNITS=${MAX_UNITS:-3}
+      - TARGET_COUNTY=${TARGET_COUNTY:-Monterey}
+      - COUNTY_GIS_ENABLED=${COUNTY_GIS_ENABLED:-false}
+      - COUNTY_GIS_DELAY_MS=${COUNTY_GIS_DELAY_MS:-1000}
+      - REAPI_MAX_PER_RUN=${REAPI_MAX_PER_RUN:-0}
+      - REAPI_ENRICH_MAX=${REAPI_ENRICH_MAX:-0}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      start_period: 40s
+      retries: 6
+
+  worker:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      app: { condition: service_healthy }
+    command: ["npx", "tsx", "scripts/worker.ts"]
+    environment:
+      - DATABASE_URL=postgres://crm:${SERVICE_PASSWORD_DB}@db:5432/crm
+      - CRM_PASSWORD=${CRM_PASSWORD:?}
+      - REAPI_KEY=${REAPI_KEY:-}
+      - MAX_UNITS=${MAX_UNITS:-3}
+      - TARGET_COUNTY=${TARGET_COUNTY:-Monterey}
+      - COUNTY_GIS_ENABLED=${COUNTY_GIS_ENABLED:-false}
+      - COUNTY_GIS_DELAY_MS=${COUNTY_GIS_DELAY_MS:-1000}
+      - REAPI_MAX_PER_RUN=${REAPI_MAX_PER_RUN:-0}
+      - REAPI_ENRICH_MAX=${REAPI_ENRICH_MAX:-0}
+
+volumes:
+  pgdata:

@@ -1,0 +1,5 @@
+# Gets and renews a free HTTPS certificate for DOMAIN automatically. DOMAIN's DNS must point at this server.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy app:3000
+}
