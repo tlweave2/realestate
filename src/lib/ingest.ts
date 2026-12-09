@@ -34,13 +34,20 @@ export type NormalizedRecord = {
   landUse?: string | null;
   buildingType?: string | null;
   acquiredYear?: number | null;
-  owner?: { name: string; mailAddress?: string | null; absentee?: boolean; outOfState?: boolean; deceased?: boolean; yearsOwned?: number | null } | null;
+  owner?: { name: string; mailAddress?: string | null; absentee?: boolean; outOfState?: boolean; deceased?: boolean; yearsOwned?: number | null; phones?: string[] } | null;
   fin?: {
     estValue?: number | null; arv?: number | null; loanBalance?: number | null; estEquity?: number | null;
     equityPct?: number | null; assessedValue?: number | null; valueSource?: string | null;
   } | null;
   events?: NormalizedEvent[];
   raw?: unknown;
+};
+
+/** Last 10 digits of a phone number, for comparing numbers written different ways. */
+export const phoneDigits = (p?: string | null) => (p ?? "").replace(/\D/g, "").slice(-10);
+export const formatPhone = (p: string) => {
+  const d = phoneDigits(p);
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p.trim();
 };
 
 export const normCounty = (c: string) => c.trim().replace(/\s+county$/i, "").replace(/\b\w/g, (x) => x.toUpperCase());
@@ -101,10 +108,23 @@ export async function upsertRecord(r: NormalizedRecord, source: string, opts: Up
     if (r.owner?.name) {
       const links = await tx.select({ ownerId: s.propertyOwners.ownerId }).from(s.propertyOwners).where(eq(s.propertyOwners.propertyId, id));
       const o = defined({ mailAddress: r.owner.mailAddress, absentee: r.owner.absentee, outOfState: r.owner.outOfState, deceased: r.owner.deceased, yearsOwned: r.owner.yearsOwned });
-      if (links.length) await tx.update(s.owners).set({ name: r.owner.name, ...o }).where(eq(s.owners.id, links[0].ownerId));
+      let ownerId: number;
+      if (links.length) { ownerId = links[0].ownerId; await tx.update(s.owners).set({ name: r.owner.name, ...o }).where(eq(s.owners.id, ownerId)); }
       else {
         const [{ oid }] = await tx.insert(s.owners).values({ name: r.owner.name, ...o }).returning({ oid: s.owners.id });
         await tx.insert(s.propertyOwners).values({ propertyId: id, ownerId: oid });
+        ownerId = oid;
+      }
+      if (r.owner.phones?.length) {
+        // Add only numbers this owner doesn't have yet, so importing the same list twice adds nothing.
+        const have = new Set((await tx.select({ phone: s.contacts.phone }).from(s.contacts).where(eq(s.contacts.ownerId, ownerId)))
+          .map((c) => phoneDigits(c.phone)));
+        for (const ph of r.owner.phones) {
+          const d = phoneDigits(ph);
+          if (d.length < 10 || have.has(d)) continue;
+          have.add(d);
+          await tx.insert(s.contacts).values({ ownerId, name: r.owner.name, relation: "owner", phone: formatPhone(ph) });
+        }
       }
     }
 

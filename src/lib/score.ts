@@ -17,7 +17,8 @@ export type ScoreIn = {
   yearBuilt?: number | null;
   vacant?: boolean | null;
   ownerOccupied?: boolean | null;
-  condition?: number | null; // 1-5
+  condition?: number | null; // 1-5 from a drive-by: 1 = rough shape, 5 = like new
+  conditionSigns?: string[] | null; // keys of CONDITION_SIGNS seen from the street or Street View
   acquiredYear?: number | null; // year of the current deed, from county records
   owner?: { absentee?: boolean | null; outOfState?: boolean | null; deceased?: boolean | null; yearsOwned?: number | null } | null;
   events: EventIn[];
@@ -27,7 +28,20 @@ export type ScoreIn = {
 
 export type ScoreOut = { quality: number; motivation: number; deal: number; total: number; flags: string[]; reasons: string[] };
 
-export const W = { motivation: 0.45, deal: 0.35, quality: 0.2 };
+// What a run-down house shows from the street. Points go to the "condition" part of the score:
+// the rougher the house, the more likely the owner wants out and the bigger the spread.
+export const CONDITION_SIGNS: Record<string, { label: string; pts: number }> = {
+  ROOF: { label: "Tarp on roof or broken roof", pts: 20 },
+  TRASH: { label: "Trash or junk out front", pts: 15 },
+  JUNK_CARS: { label: "Junk cars that haven't moved", pts: 15 },
+  GARAGE: { label: "Broken garage door", pts: 10 },
+  YARD: { label: "Overgrown yard", pts: 10 },
+  BOARDED: { label: "Boarded or broken windows", pts: 15 },
+  WORST_ON_STREET: { label: "Worst house on a nicer street", pts: 15 },
+};
+
+// Condition counts for more than before: run-down houses are the main thing being hunted.
+export const W = { motivation: 0.4, deal: 0.3, quality: 0.3 };
 // Unit cap is a setting (MAX_UNITS in .env). Tim confirmed 3 on Dec 8, 2026, and it may change.
 export const MAX_UNITS = Number(process.env.MAX_UNITS ?? 3);
 
@@ -62,8 +76,13 @@ export function score(p: ScoreIn, now = new Date()): ScoreOut {
   if (has("TAX_AUCTION").length) add(30, "on county tax auction list");
   const td = has("TAX_DEFAULT")[0];
   if (td) {
+    // Years behind and the amount owed both count: the longest and biggest tax debts rank first.
+    // Under 2 years behind is common and often caught up, so it only gets a little.
     const yrs = td.yearsBehind ?? 1;
-    add(Math.min(25, 10 + 5 * yrs), `property taxes in default ${yrs} yr${yrs === 1 ? "" : "s"}${td.amount ? ` ($${Math.round(td.amount).toLocaleString()} to redeem)` : ""}`);
+    const owed = has("TAX_DEFAULT").reduce((s, e) => s + (e.amount ?? 0), 0);
+    const yrPts = yrs < 2 ? 5 : Math.min(30, 10 + 5 * yrs);
+    const owedPts = owed >= 20_000 ? 15 : owed >= 10_000 ? 10 : owed >= 5_000 ? 5 : 0;
+    add(yrPts + owedPts, `property taxes in default ${yrs} yr${yrs === 1 ? "" : "s"}${owed ? ` ($${Math.round(owed).toLocaleString()} to redeem)` : ""}`);
   }
   const liens = has("INVOLUNTARY_LIEN").length + has("TAX_LIEN").length;
   if (liens) add(Math.min(20, 10 * liens), `${liens} lien${liens > 1 ? "s" : ""}`);
@@ -73,6 +92,7 @@ export function score(p: ScoreIn, now = new Date()): ScoreOut {
   if (p.owner?.absentee || p.owner?.outOfState) add(5, p.owner?.outOfState ? "out-of-state owner" : "absentee owner");
   const yearsOwned = p.owner?.yearsOwned ?? (p.acquiredYear ? now.getFullYear() - p.acquiredYear : null);
   if ((yearsOwned ?? 0) >= 15) add(5, `owned ${yearsOwned} years`);
+  if (yearsOwned != null && yearsOwned < 8) { m -= 15; reasons.push(`-15 motivation: owned only ${yearsOwned} year${yearsOwned === 1 ? "" : "s"}`); }
   const motivation = cap(m);
 
   // ---- Deal ----
@@ -103,15 +123,16 @@ export function score(p: ScoreIn, now = new Date()): ScoreOut {
   let deal = cap(d);
   if (eqPct != null && eqPct < 20) { deal = Math.min(deal, 10); flags.push("LOW_EQUITY"); }
 
-  // ---- Quality ----
+  // ---- Condition (stored as "quality") ----
+  // Rough, old, small houses score highest: that's where the deals are.
   let q = 0;
-  const qa = (pts: number, why: string) => { q += pts; reasons.push(`+${pts} quality: ${why}`); };
-  if ((p.beds ?? 0) >= 3) qa(20, `${p.beds} beds`);
-  if ((p.baths ?? 0) >= 2) qa(15, `${p.baths} baths`);
-  if (p.sqft && p.sqft >= 1100 && p.sqft <= 2500) qa(15, `${p.sqft.toLocaleString()} sq ft`);
-  if ((p.yearBuilt ?? 0) >= 1960) qa(10, `built ${p.yearBuilt}`);
-  if (p.condition) qa(Math.round(((p.condition - 1) / 4) * 25), `condition ${p.condition}/5`);
-  if (p.matchesBuyer) qa(15, "matches a buyer's buy box");
+  const qa = (pts: number, why: string) => { if (pts > 0) { q += pts; reasons.push(`+${pts} condition: ${why}`); } };
+  if (p.condition) qa(Math.round(((5 - p.condition) / 4) * 30), `drive-by condition ${p.condition}/5`);
+  for (const k of p.conditionSigns ?? []) if (CONDITION_SIGNS[k]) qa(CONDITION_SIGNS[k].pts, CONDITION_SIGNS[k].label.toLowerCase());
+  if (p.yearBuilt && p.yearBuilt < 1960) qa(15, `old house, built ${p.yearBuilt}`);
+  else if (p.yearBuilt && p.yearBuilt < 1980) qa(8, `built ${p.yearBuilt}`);
+  if (p.sqft && p.sqft <= 1200) qa(10, `small, ${p.sqft.toLocaleString()} sq ft`);
+  if (p.matchesBuyer) qa(10, "matches a buyer's buy box");
   const quality = cap(q);
 
   // ---- Flags ----
