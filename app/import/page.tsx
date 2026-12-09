@@ -9,6 +9,8 @@ import { parseTaxListCsv } from "@/lib/sources/taxList";
 import { noticesToRecords, parseTrusteeNotices } from "@/lib/sources/trusteeNotices";
 import { runTaxPdf } from "@/lib/sources/taxPdf";
 
+export const dynamic = "force-dynamic";
+
 async function importCsv(form: FormData) {
   "use server";
   const file = form.get("file") as File | null;
