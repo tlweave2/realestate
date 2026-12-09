@@ -9,8 +9,33 @@ Ranks homes of up to 3 units (a setting) by how likely a deal is: pre-foreclosur
 1. In Coolify: **+ New** > **Public Repository**, paste `https://github.com/tlweave2/realestate`, branch `main`.
 2. Build Pack: **Docker Compose**. Docker Compose Location: `/docker-compose.coolify.yml`.
 3. On the **app** service, set the domain (for example `https://crm.yourdomain.com`). Point that name's DNS at the server.
-4. Under **Environment Variables**, fill in `CRM_PASSWORD`. Add `REAPI_KEY` when there's an account, and `CRM_API_KEY` if another app will use the API. Coolify makes the database password itself.
+4. Under **Environment Variables**, fill in `CRM_PASSWORD` (the login). Coolify makes the database password itself. Everything else has a safe default; see the table below.
 5. **Deploy**. Coolify builds the image, starts Postgres, the app and the worker, and gets the HTTPS certificate.
+6. Turn on the data feeds you want in **Environment Variables**, then press **Redeploy**:
+   - `COUNTY_LISTS_ENABLED=true`: the county's tax default, power to sell and auction lists, read from its posted PDFs (free).
+   - `COUNTY_GIS_ENABLED=true`: every county parcel up to the unit cap, with size, age and map point (free).
+   - `REAPI_KEY`: the RealEstateAPI key. With only the key it counts matches, which is free.
+   - `REAPI_MAX_PER_RUN` and `REAPI_ENRICH_MAX`: how many paid records ($0.10 each) a weekly run may pull. Both start at 0.
+7. Open the app, sign in with any user name and `CRM_PASSWORD`, and press **Find targets now** on the Data page to run every switched-on feed right away. After that it runs every Monday at 3 AM Pacific by itself.
+
+### Settings
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `CRM_PASSWORD` | none, required | Password for the login. Any user name works. |
+| `CRM_API_KEY` | empty | Key for the JSON API at `/api/v1`, sent as the `x-api-key` header. Empty means login only. |
+| `DB_PASSWORD` | none (Coolify makes it) | Postgres password. Plain servers only; the installer makes one. |
+| `MAX_UNITS` | `3` | Largest building kept, in units. |
+| `TARGET_COUNTY` | `Monterey` | County the target finder searches. |
+| `COUNTY_LISTS_ENABLED` | `false` | Reads the county's tax default, power to sell and auction PDFs each run. Off because the county website says personal, non-commercial use. |
+| `COUNTY_GIS_ENABLED` | `false` | Loads every county parcel up to the unit cap from the county map service. Off for the same reason. |
+| `COUNTY_GIS_DELAY_MS` | `1000` | Pause between county map requests, in milliseconds. |
+| `REAPI_KEY` | empty | RealEstateAPI key. Empty means no paid data. |
+| `REAPI_MAX_PER_RUN` | `0` | Most records the weekly distress search may pull and pay for. 0 means count only. |
+| `REAPI_ENRICH_MAX` | `0` | Most single-home lookups a run may pay for to add owner, loan and equity. 0 means off. |
+| `DOMAIN`, `COMPOSE_PROFILES`, `APP_BIND`, `APP_PORT` | empty, empty, `0.0.0.0`, `3000` | Plain servers only: the installer sets these for HTTPS. Coolify handles its own domain. |
+
+Change a setting, then redeploy (Coolify) or run `docker compose up -d` again (plain server).
 
 To redeploy on every push, turn on the webhook or GitHub App in the resource's settings, or press Redeploy.
 
