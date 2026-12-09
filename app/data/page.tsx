@@ -97,6 +97,7 @@ export default async function Data() {
         <p className="muted">Runs every source that's switched on, then rescores. It also runs on its own each week when deployed.</p>
         <ul>
           {(() => { const pl = discoverPlan(); return <>
+            <li>County tax default, power to sell and auction lists (free): {pl.countyLists ? "on, new PDFs are read each run" : "off (COUNTY_LISTS_ENABLED)"}</li>
             <li>County parcels (free): {pl.county ? "on" : "off"}</li>
             <li>RealEstateAPI distress search: {!pl.reapiKey ? "no key yet" : pl.reapiMaxPerRun ? `on, up to ${pl.reapiMaxPerRun} billed records a run` : "key set, counts only (REAPI_MAX_PER_RUN is 0)"}</li>
             <li>RealEstateAPI owner and loan fill-in: {!pl.reapiKey ? "no key yet" : pl.reapiEnrichMax ? `on, up to ${pl.reapiEnrichMax} billed lookups a run` : "off (REAPI_ENRICH_MAX is 0)"}</li>

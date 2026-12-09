@@ -1,4 +1,6 @@
 // The target finder. One run does everything the settings allow, in this order:
+//   0. County tax notices (free, COUNTY_LISTS_ENABLED=true): new tax default, power to sell and auction
+//      lists the Treasurer-Tax Collector posts, read straight from the PDFs.
 //   1. County parcels (free, COUNTY_GIS_ENABLED=true): every home up to the unit cap, with size, age,
 //      units, assessed value, deed year and map point.
 //   2. RealEstateAPI distress search (paid, REAPI_KEY + REAPI_MAX_PER_RUN > 0): pre-foreclosure (NOD),
@@ -11,6 +13,7 @@ import { sql } from "@/db";
 import { runImport } from "./ingest";
 import { rescore } from "./rescore";
 import { fetchCounty, gisEnabled } from "./sources/montereyGis";
+import { listsEnabled, syncCountyLists } from "./sources/countyLists";
 import { countDistressed, fetchDistressed, lookupDetail } from "./sources/realestateapi";
 
 export const COUNTY = process.env.TARGET_COUNTY ?? "Monterey";
@@ -20,6 +23,7 @@ export function discoverPlan() {
   const key = !!process.env.REAPI_KEY;
   return {
     county: gisEnabled(),
+    countyLists: listsEnabled(),
     reapiKey: key,
     reapiMaxPerRun: key ? cap("REAPI_MAX_PER_RUN") : 0,
     reapiEnrichMax: key ? cap("REAPI_ENRICH_MAX") : 0,
@@ -29,6 +33,11 @@ export function discoverPlan() {
 export async function discover(log: (m: string) => void = console.log) {
   const plan = discoverPlan();
   const key = process.env.REAPI_KEY ?? "";
+
+  if (plan.countyLists) {
+    const r = await syncCountyLists(COUNTY, log);
+    log(`County tax notices: ${r.parcels} parcels from ${r.fresh} new documents.`);
+  } else log("County tax notices: off (COUNTY_LISTS_ENABLED is not true).");
 
   if (plan.county) {
     log("County parcels: loading...");

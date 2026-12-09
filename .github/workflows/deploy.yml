@@ -28,6 +28,7 @@ jobs:
           MAX_UNITS=${{ vars.MAX_UNITS || '3' }}
           TARGET_COUNTY=${{ vars.TARGET_COUNTY || 'Monterey' }}
           COUNTY_GIS_ENABLED=${{ vars.COUNTY_GIS_ENABLED || 'false' }}
+          COUNTY_LISTS_ENABLED=${{ vars.COUNTY_LISTS_ENABLED || 'false' }}
           REAPI_MAX_PER_RUN=${{ vars.REAPI_MAX_PER_RUN || '0' }}
           REAPI_ENRICH_MAX=${{ vars.REAPI_ENRICH_MAX || '0' }}
           DOMAIN=${{ vars.DOMAIN }}

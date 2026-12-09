@@ -34,6 +34,7 @@ jobs:
           curl -fsS -u logan:ci-pass http://127.0.0.1:3000/ -o /dev/null
           curl -fsS -u logan:ci-pass http://127.0.0.1:3000/api/v1/health
           docker compose ps worker --format '{{.State}}' | grep -q running
+          docker compose exec -T app python3 -I -c "import pdfplumber; print('pdfplumber ok')"
       - name: Logs
         if: always()
         run: docker compose logs --tail 80

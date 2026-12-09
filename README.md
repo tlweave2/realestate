@@ -35,6 +35,7 @@ Local development: `npm install`, point `DATABASE_URL` at a Postgres 16, then `n
 
 `npm run discover` (or Find targets on the Data page, or the weekly worker) runs every source that's switched on:
 
+1. County tax notices, free, when `COUNTY_LISTS_ENABLED=true`: the Treasurer-Tax Collector's tax default list, impending power to sell list (5+ years behind) and internet auction list, read straight from the PDFs it posts on countyofmonterey.gov. Each PDF is read once. Off by default for the same terms reason as the parcel feed.
 1. County parcels, free, when `COUNTY_GIS_ENABLED=true`: every home up to the unit cap with size, age, units, assessed value, deed year and map point. The county website's terms speak of personal, non-commercial use, so this starts off.
 2. RealEstateAPI distress search, paid, when `REAPI_KEY` is set and `REAPI_MAX_PER_RUN` is above 0: pre-foreclosure, sales, liens, tax delinquency, judgments, probate, with owner, loan and equity. With the cap at 0 it only counts, which is free.
 3. RealEstateAPI fill-in, paid, when `REAPI_ENRICH_MAX` is above 0: owner, loan and equity for targets found for free (trustee notices, tax lists), best scores first.
@@ -50,7 +51,7 @@ Local development: `npm install`, point `DATABASE_URL` at a Postgres 16, then `n
 | --- | --- |
 | County tax default or auction list (PDF) | Upload the PDF itself on the Import page, or from a shell `python3 -I scripts/parse_tax_list.py default list.pdf > list.csv` (or `default_situs`, `auction`), then `npm run import:tax -- list.csv --county Monterey --kind default --fy 2024` |
 | Any property CSV (PropStream, PropertyRadar, assessor file, hand-made) | Import page, or `npm run import:csv -- file.csv --county Monterey`. Columns are matched by name; APN is required. |
-| Trustee sale notices | Paste the legal notice text on the Import page. Each becomes a notice-of-sale signal with the sale date, and the unpaid balance is used as the loan. |
+| Trustee sale notices | Paste the legal notice text on the Import page. There is no automatic fetch: the places that print them online (Monterey County Weekly, capublicnotice.com) say their content can't be copied without written permission. RealEstateAPI covers pre-foreclosure once its key is set. Each becomes a notice-of-sale signal with the sale date, and the unpaid balance is used as the loan. |
 | One home by hand | Add page. |
 | RealEstateAPI | `npm run pull:reapi -- --county Monterey` shows free counts and the worst-case cost. Add `--max 500` to pull, which costs $0.10 per record. Needs `REAPI_KEY`. |
 

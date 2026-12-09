@@ -7,26 +7,7 @@ import { rescore } from "@/lib/rescore";
 import { parseCsv } from "@/lib/sources/csv";
 import { parseTaxListCsv } from "@/lib/sources/taxList";
 import { noticesToRecords, parseTrusteeNotices } from "@/lib/sources/trusteeNotices";
-import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
-
-// A county PDF goes through scripts/parse_tax_list.py (python3 + pdfplumber are in the Docker image).
-async function pdfToCsv(file: File, layout: string) {
-  const dir = await mkdtemp(join(tmpdir(), "taxlist-"));
-  try {
-    const path = join(dir, "list.pdf");
-    await writeFile(path, Buffer.from(await file.arrayBuffer()));
-    const { stdout } = await promisify(execFile)("python3", ["-I", join(process.cwd(), "scripts/parse_tax_list.py"), layout, path], { maxBuffer: 64 * 1024 * 1024, timeout: 300_000 });
-    return stdout;
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
-export const dynamic = "force-dynamic";
+import { runTaxPdf } from "@/lib/sources/taxPdf";
 
 async function importCsv(form: FormData) {
   "use server";
@@ -54,7 +35,7 @@ async function importTax(form: FormData) {
   const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
   let text: string;
   try {
-    text = isPdf ? await pdfToCsv(file, layout) : await file.text();
+    text = isPdf ? await runTaxPdf(await file.arrayBuffer(), layout as "default" | "default_situs" | "auction") : await file.text();
   } catch (e) {
     await db.insert(s.imports).values({ source: `county-tax-${kind}`, file: file.name, errors: [`Couldn't read the PDF: ${(e as Error).message.slice(0, 300)}`] });
     revalidatePath("/import");
