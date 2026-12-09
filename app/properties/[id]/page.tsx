@@ -1,11 +1,14 @@
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { matchesBox, rescore } from "@/lib/rescore";
 import { saveDeal } from "@/lib/actions";
-import { DEAL_STATUSES, EVENT_LABEL, HOT, STAGES, money, stageLabel } from "@/lib/labels";
+import { DEAL_STATUSES, EVENT_LABEL, HOT, STAGES, money, stageLabel, streetViewUrl } from "@/lib/labels";
+import { saveCondition } from "@/lib/calls";
+import { CONDITION_SIGNS } from "@/lib/score";
 import OfferCalc from "@/components/OfferCalc";
+import CallPanel from "@/components/CallPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +29,6 @@ async function saveLead(form: FormData) {
 async function saveNumbers(form: FormData) {
   "use server";
   const id = Number(form.get("propertyId"));
-  const condition = num(form.get("condition"));
-  await db.update(s.properties).set({ condition, updatedAt: new Date() }).where(eq(s.properties.id, id));
   const fin = { arv: num(form.get("arv")), repairEstimate: num(form.get("repairEstimate")), loanBalance: num(form.get("loanBalance")) };
   await db.insert(s.finances).values({ propertyId: id, ...fin, asOf: new Date() })
     .onConflictDoUpdate({ target: s.finances.propertyId, set: { ...fin, asOf: new Date() } });
@@ -66,6 +67,7 @@ export default async function Property({ params }: { params: Promise<{ id: strin
     db.select().from(s.distressEvents).where(eq(s.distressEvents.propertyId, id)).orderBy(desc(s.distressEvents.recordedAt)),
     db.select({ source: s.rawRecords.source, fetchedAt: s.rawRecords.fetchedAt }).from(s.rawRecords).where(eq(s.rawRecords.propertyId, id)).orderBy(desc(s.rawRecords.fetchedAt)).limit(10),
   ]);
+  const contacts = owners.length ? await db.select().from(s.contacts).where(inArray(s.contacts.ownerId, owners.map(({ o }) => o.id))).orderBy(s.contacts.id) : [];
   const acts = lead ? await db.select().from(s.activities).where(eq(s.activities.leadId, lead.id)).orderBy(desc(s.activities.createdAt)) : [];
   const [deal] = lead ? await db.select().from(s.deals).where(eq(s.deals.leadId, lead.id)).orderBy(desc(s.deals.id)).limit(1) : [];
   const allBuyers = await db.select().from(s.buyers).orderBy(s.buyers.name);
@@ -76,12 +78,13 @@ export default async function Property({ params }: { params: Promise<{ id: strin
   return (
     <>
       <h1>{p.address ?? `APN ${p.apn}`}</h1>
-      <p className="muted">{[p.city, p.zip].filter(Boolean).join(" ")} · {p.county} County, {p.state} · APN {p.apn}</p>
+      <p className="muted">{[p.city, p.zip].filter(Boolean).join(" ")} · {p.county} County, {p.state} · APN {p.apn}
+        {" · "}<a href={streetViewUrl(p)} target="_blank" rel="noreferrer">Street View</a></p>
 
       <div className="grid">
         <div className="card">
           <h2>Score {sc?.total ?? "–"}</h2>
-          <p className="muted">Motivation {sc?.motivation ?? "–"} · Deal {sc?.deal ?? "–"} · Quality {sc?.quality ?? "–"}</p>
+          <p className="muted">Motivation {sc?.motivation ?? "–"} · Deal {sc?.deal ?? "–"} · Condition {sc?.quality ?? "–"}</p>
           {(sc?.flags ?? []).map((f) => <span key={f} className="badge warn">{f.replace(/_/g, " ").toLowerCase()}</span>)}
           <ul className="reasons">{(sc?.reasons ?? []).map((r, i) => <li key={i}>{r}</li>)}</ul>
         </div>
@@ -110,8 +113,36 @@ export default async function Property({ params }: { params: Promise<{ id: strin
             <label>ARV<input name="arv" type="number" step="1000" defaultValue={fin?.arv ?? ""} style={{ width: 110 }} /></label>
             <label>Repairs<input name="repairEstimate" type="number" step="500" defaultValue={fin?.repairEstimate ?? ""} style={{ width: 100 }} /></label>
             <label>Loan<input name="loanBalance" type="number" step="1000" defaultValue={fin?.loanBalance ?? ""} style={{ width: 110 }} /></label>
-            <label>Condition 1-5<input name="condition" type="number" min={1} max={5} defaultValue={p.condition ?? ""} style={{ width: 70 }} /></label>
             <button>Save and rescore</button>
+          </form>
+        </div>
+      </div>
+
+      <div className="grid" style={{ marginTop: 14 }}>
+        <div className="card">
+          <h2>Call</h2>
+          <CallPanel propertyId={id} leadId={lead?.id ?? null} city={p.city} owners={owners.map(({ o }) => o)} contacts={contacts} />
+          {!lead && <p className="muted">Add this home as a lead to log calls.</p>}
+        </div>
+        <div className="card">
+          <h2>Condition</h2>
+          <p className="muted">What you see driving by or on <a href={streetViewUrl(p)} target="_blank" rel="noreferrer">Street View</a>. Rougher houses score higher.</p>
+          <form action={saveCondition}>
+            <input type="hidden" name="propertyId" value={id} />
+            {Object.entries(CONDITION_SIGNS).map(([k, v]) => (
+              <label key={k} style={{ flexDirection: "row", alignItems: "center", fontSize: 14, color: "inherit" }}>
+                <input type="checkbox" name="sign" value={k} defaultChecked={(p.conditionSigns ?? []).includes(k)} /> {v.label}
+              </label>
+            ))}
+            <div className="inline" style={{ display: "flex", gap: 8, alignItems: "flex-end", marginTop: 8 }}>
+              <label>Overall 1 (rough) to 5 (like new)
+                <select name="condition" defaultValue={p.condition ?? ""}>
+                  <option value="">Not seen yet</option>
+                  {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+              <button>Save condition</button>
+            </div>
           </form>
         </div>
       </div>
