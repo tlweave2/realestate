@@ -21,6 +21,26 @@ describe("parseCsv", () => {
     expect(a.events?.map((e) => e.type)).toEqual(["NOD", "TAX_DEFAULT", "INVOLUNTARY_LIEN", "INVOLUNTARY_LIEN"]);
     expect(b).toMatchObject({ type: "MFR", units: 2 });
   });
+
+  it("puts every phone column on the owner and skips blanks and junk", () => {
+    const csv = [
+      "APN,Owner Name,Phone 1,Phone 2,Mobile,Wireless 1,Phone Type",
+      "011-234-005,JANE DOE,(831) 555-0101,,831.555.0102,n/a,Landline",
+    ].join("\n");
+    const [r] = parseCsv(csv, { county: "Monterey" }).records;
+    expect(r.owner?.phones).toEqual(["(831) 555-0101", "831.555.0102"]);
+  });
+});
+
+describe("labels", () => {
+  it("finds a friendly first name in county-style owner names", async () => {
+    const { firstName } = await import("@/lib/labels");
+    expect(firstName("DOE JANE A")).toBe("Jane");
+    expect(firstName("Jane Doe")).toBe("Jane");
+    expect(firstName("DOE, JOHN")).toBe("John");
+    expect(firstName("SMITH JOHN & MARY TR")).toBe("John");
+    expect(firstName("ACME HOLDINGS LLC")).toBeNull();
+  });
 });
 
 describe("parseTaxListCsv", () => {
