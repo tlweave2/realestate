@@ -26,6 +26,7 @@ Ranks homes of up to 3 units (a setting) by how likely a deal is: pre-foreclosur
 | `CRM_API_KEY` | empty | Key for the JSON API at `/api/v1`, sent as the `x-api-key` header. Empty means login only. |
 | `DB_PASSWORD` | none (Coolify makes it) | Postgres password. Plain servers only; the installer makes one. |
 | `MAX_UNITS` | `3` | Largest building kept, in units. |
+| `CALLER_NAME` | `Logan` | Name used in the call script on the Call page. |
 | `TARGET_COUNTY` | `Monterey` | County the target finder searches. |
 | `COUNTY_LISTS_ENABLED` | `false` | Reads the county's tax default, power to sell and auction PDFs each run. Off because the county website says personal, non-commercial use. |
 | `COUNTY_GIS_ENABLED` | `false` | Loads every county parcel up to the unit cap from the county map service. Off for the same reason. |
@@ -84,11 +85,23 @@ Every source is merged by APN and county, so a tax list row and an assessor row 
 
 ## Scoring
 
-Total = 45% motivation + 35% deal + 20% quality, each 0 to 100. The property page lists every reason. Flags: `TOO_LATE` (sale 5 days out or less), `LOW_EQUITY` (under 20%), `OVER_UNIT_CAP`, `EQUITY_PURCHASER_RULES` (owner-occupied home in foreclosure; California Civil Code 1695 applies, so have a lawyer review the contract). Rules live in `src/lib/score.ts`. `npm run rescore` recomputes everything; run it nightly from cron so sale-date countdowns stay current.
+Total = 40% motivation + 30% deal + 30% condition, each 0 to 100. Condition is stored in the `quality` column. The property page lists every reason.
+
+- Motivation: foreclosure and auction dates, tax default (more years behind and more owed score higher; under 2 years behind gets only 5), liens, probate, vacancy, absentee owner, long ownership. Owned under 8 years takes 15 off.
+- Deal: equity, or long ownership as a stand-in when there's no loan data.
+- Condition: the rougher, older and smaller the house, the higher. A 1/5 drive-by is worth 30, each sign on the Condition checklist adds points (tarp or broken roof, trash, junk cars, broken garage, overgrown yard, boarded windows, worst house on a nicer street), built before 1960 adds 15, 1,200 sq ft or less adds 10, a buyer match adds 10.
+
+Flags: `TOO_LATE` (sale 5 days out or less), `LOW_EQUITY` (under 20%), `OVER_UNIT_CAP`, `EQUITY_PURCHASER_RULES` (owner-occupied home in foreclosure; California Civil Code 1695 applies, so have a lawyer review the contract). Rules live in `src/lib/score.ts`. `npm run rescore` recomputes everything; run it nightly from cron so sale-date countdowns stay current.
+
+## Calling
+
+- Owners can have any number of phones, plus relatives and heirs with their own numbers (the `contacts` table). Each number is marked not tried, good, wrong number or do not call. CSV imports pick up every phone column (Phone 1, Phone 2, Mobile, Wireless 1, ...) and never add the same number twice.
+- Each owner has a skip-traced check, a deceased check, an obituary link, and quick links to TruePeopleSearch and an obituary search.
+- The **Call** page shows the best lead due for a call that has a working number, with a short script and one-tap outcomes. An outcome logs the call and sets the next follow-up (no answer 2 days, voicemail 3, talked 7, not interested 90); wrong number and do not call mark only that number. Leads are never deleted by a call outcome.
 
 ## Layout
 
-- `app/`: pages (Today, Leads, Search, Pipeline, Map, Deals, Buyers, Add, Import, Data), the JSON API and CSV export
+- `app/`: pages (Today, Call, Leads, Search, Pipeline, Map, Deals, Buyers, Add, Import, Data), the JSON API and CSV export
 - `src/db/schema.ts`: tables
 - `src/lib/ingest.ts`: one import path for every source
 - `src/lib/sources/`: CSV, county tax list, county map service, trustee notices and RealEstateAPI
