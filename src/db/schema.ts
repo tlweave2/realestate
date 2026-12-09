@@ -30,7 +30,8 @@ export const properties = pgTable("properties", {
   yearBuilt: integer("year_built"),
   vacant: boolean("vacant").default(false),
   ownerOccupied: boolean("owner_occupied"),
-  condition: integer("condition"),       // 1-5, from a drive-by
+  condition: integer("condition"),       // 1-5, from a drive-by: 1 = rough, 5 = like new
+  conditionSigns: jsonb("condition_signs").$type<string[]>().notNull().default([]), // keys of CONDITION_SIGNS in score.ts
   landUse: text("land_use"),              // county land use code
   buildingType: text("building_type"),    // county building type, e.g. "Single Family Residence"
   acquiredYear: integer("acquired_year"), // year of the current vesting deed
@@ -46,7 +47,23 @@ export const owners = pgTable("owners", {
   outOfState: boolean("out_of_state").default(false),
   deceased: boolean("deceased").default(false),
   yearsOwned: integer("years_owned"),
+  skipTraced: boolean("skip_traced").notNull().default(false), // looked up on TruePeopleSearch, PropertyRadar, ...
+  obituaryUrl: text("obituary_url"),
 });
+
+export const phoneStatus = pgEnum("phone_status", ["UNKNOWN", "GOOD", "WRONG", "DNC"]);
+
+/** People to call about a home: the owner's own numbers, and relatives or heirs when the owner has died or can't be reached. */
+export const contacts = pgTable("contacts", {
+  id: serial("id").primaryKey(),
+  ownerId: integer("owner_id").notNull().references(() => owners.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  relation: text("relation").notNull().default("owner"), // owner | relative | heir | other
+  phone: text("phone"),
+  phoneStatus: phoneStatus("phone_status").notNull().default("UNKNOWN"),
+  note: text("note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [index("contact_owner").on(t.ownerId)]);
 
 export const propertyOwners = pgTable("property_owners", {
   propertyId: integer("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
