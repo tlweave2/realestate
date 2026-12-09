@@ -11,6 +11,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <nav>
           <b>Wholesale CRM</b>
           <Link href="/today">Today</Link>
+          <Link href="/call">Call</Link>
           <Link href="/">Leads</Link>
           <Link href="/search">Search</Link>
           <Link href="/pipeline">Pipeline</Link>

@@ -38,3 +38,23 @@ nav .count { background: #c0392b; color: #fff; border-radius: 9px; padding: 0 6p
 #map { height: 72vh; border-radius: 8px; border: 1px solid #e4e7ec; }
 button.small { padding: 2px 8px; font-size: 12px; }
 pre { font-size: 12px; background: #f6f7f9; padding: 6px; border-radius: 6px; }
+
+.callowner { border-top: 1px solid #e4e7ec; padding-top: 8px; margin-top: 8px; }
+.callowner:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+.phone { padding: 6px 0; border-bottom: 1px dashed #e4e7ec; }
+.phone a.dial { font-weight: 700; font-size: 16px; text-decoration: none; }
+.deadphone { opacity: .55; }
+.deadphone a.dial { text-decoration: line-through; }
+.outcomes { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.outcomes form { margin: 0; }
+button.plain { background: #fff; color: #2457c5; }
+button.go { background: #1e8e4e; border-color: #1e8e4e; }
+button.stop { background: #fff; color: #a2281b; border-color: #e2b4ae; }
+.badge.good { background: #e3f5ea; color: #1e6b3d; }
+details summary { cursor: pointer; margin: 6px 0; }
+.script { background: #f6f7f9; border-left: 3px solid #2457c5; padding: 8px 12px; border-radius: 4px; font-size: 15px; }
+@media (max-width: 640px) {
+  nav { overflow-x: auto; gap: 14px; }
+  main { padding: 12px; }
+  .outcomes button { padding: 8px 10px; font-size: 14px; }
+}

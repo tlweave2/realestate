@@ -8,7 +8,7 @@ type Row = {
   id: number; apn: string; county: string; address: string | null; city: string | null; zip: string | null;
   units: number; beds: number | null; baths: number | null; sqft: number | null;
   total: number | null; motivation: number | null; deal: number | null; quality: number | null; flags: string[] | null;
-  stage: string; next_follow_up: string | null; signals: string[] | null; next_sale: string | null;
+  stage: string; next_follow_up: string | null; signals: string[] | null; next_sale: string | null; tax_owed: number | null;
 };
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -27,7 +27,8 @@ export default async function Leads({ searchParams }: { searchParams: Search }) 
            s.total, s.motivation, s.deal, s.quality, s.flags,
            l.stage, l.next_follow_up::text,
            (select array_agg(distinct e.type::text) from distress_events e where e.property_id = p.id and e.active) as signals,
-           (select min(e.sale_date)::text from distress_events e where e.property_id = p.id and e.active and e.sale_date >= current_date) as next_sale
+           (select min(e.sale_date)::text from distress_events e where e.property_id = p.id and e.active and e.sale_date >= current_date) as next_sale,
+           (select sum(e.amount) from distress_events e where e.property_id = p.id and e.active and e.type = 'TAX_DEFAULT') as tax_owed
     from properties p
     join leads l on l.property_id = p.id
     left join scores s on s.property_id = p.id
@@ -39,7 +40,7 @@ export default async function Leads({ searchParams }: { searchParams: Search }) 
       ${text ? sql`and (p.address ilike ${"%" + text + "%"} or p.apn ilike ${"%" + text.replace(/[^0-9A-Za-z]/g, "") + "%"}
                    or exists (select 1 from property_owners po join owners o on o.id = po.owner_id
                               where po.property_id = p.id and o.name ilike ${"%" + text + "%"}))` : sql``}
-    order by s.total desc nulls last, p.id
+    order by s.total desc nulls last, tax_owed desc nulls last, p.id
     limit ${per + 1} offset ${(page - 1) * per}`;
   const more = rows.length > per;
   const shown = rows.slice(0, per);
@@ -83,7 +84,7 @@ export default async function Leads({ searchParams }: { searchParams: Search }) 
           <thead>
             <tr>
               <th>Score</th><th>Address</th><th>Signals</th><th>Home</th>
-              <th className="num">Motivation</th><th className="num">Deal</th><th className="num">Quality</th>
+              <th className="num">Motivation</th><th className="num">Deal</th><th className="num">Condition</th><th className="num">Back taxes</th>
               <th>Stage</th><th>Follow up</th>
             </tr>
           </thead>
@@ -106,6 +107,7 @@ export default async function Leads({ searchParams }: { searchParams: Search }) 
                 <td className="num">{r.motivation ?? "–"}</td>
                 <td className="num">{r.deal ?? "–"}</td>
                 <td className="num">{r.quality ?? "–"}</td>
+                <td className="num">{r.tax_owed ? "$" + Math.round(r.tax_owed).toLocaleString("en-US") : ""}</td>
                 <td>{stageLabel(r.stage)}</td>
                 <td>{r.next_follow_up ?? ""}</td>
               </tr>
