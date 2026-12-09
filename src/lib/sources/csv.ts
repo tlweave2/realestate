@@ -57,6 +57,8 @@ const propType = (v?: string, units?: number | null): NormalizedRecord["type"] =
   if (/single|sfr|residential|^$/.test(t)) return "SFR";
   return "OTHER";
 };
+const PHONE_COL = /^(owner|contact)?(phone|mobile|cell|cellphone|wireless|landline)\d*(number)?\d*$/;
+
 const unitsFromType = (v?: string) => {
   const t = (v ?? "").toLowerCase();
   if (/duplex/.test(t)) return 2;
@@ -74,6 +76,8 @@ export function parseCsv(text: string, defaults: { county?: string; state?: stri
     for (const [field, names] of Object.entries(ALIASES)) if (!map[field] && names.includes(k)) map[field] = h;
   }
   const get = (row: Record<string, string>, f: string) => (map[f] ? row[map[f]]?.trim() : undefined);
+  // Every phone column (Phone 1, Phone 2, Mobile, Owner Phone, Wireless 1, ...) goes on the owner.
+  const phoneCols = (meta.fields ?? []).filter((h) => PHONE_COL.test(key(h)));
 
   const records: NormalizedRecord[] = [];
   const problems: string[] = [];
@@ -103,7 +107,10 @@ export function parseCsv(text: string, defaults: { county?: string; state?: stri
       beds: num(get(row, "beds")), baths: num(get(row, "baths")), sqft: num(get(row, "sqft")),
       lotSqft: num(get(row, "lotSqft")), yearBuilt: num(get(row, "yearBuilt")),
       vacant: bool(get(row, "vacant")), ownerOccupied: bool(get(row, "ownerOccupied")),
-      owner: ownerName ? { name: ownerName, mailAddress: get(row, "mailAddress"), yearsOwned: num(get(row, "yearsOwned")) } : null,
+      owner: ownerName ? {
+        name: ownerName, mailAddress: get(row, "mailAddress"), yearsOwned: num(get(row, "yearsOwned")),
+        phones: phoneCols.map((h) => row[h]?.trim() ?? "").filter((v) => v.replace(/\D/g, "").length >= 10),
+      } : null,
       fin: { estValue: num(get(row, "estValue")), arv: num(get(row, "arv")), loanBalance: num(get(row, "loanBalance")), equityPct: num(get(row, "equityPct")) },
       events,
     });
