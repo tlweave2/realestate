@@ -1,0 +1,27 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: crm
+    volumes: [pgdata:/var/lib/postgresql/data]
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: [db]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://crm:${DB_PASSWORD}@db:5432/crm
+    ports: ["3000:3000"]
+  worker:
+    build: .
+    restart: unless-stopped
+    depends_on: [app]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://crm:${DB_PASSWORD}@db:5432/crm
+    command: ["npx", "tsx", "scripts/worker.ts"]
+volumes:
+  pgdata:

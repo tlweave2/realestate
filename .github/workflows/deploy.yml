@@ -1,0 +1,46 @@
+# Deploys to your own server over SSH with docker compose. Runs by hand (Actions > Deploy > Run workflow).
+# Needs these repository secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DB_PASSWORD, CRM_PASSWORD.
+# Optional secrets: CRM_API_KEY, REAPI_KEY. Optional variables (not secret): COUNTY_GIS_ENABLED,
+# REAPI_MAX_PER_RUN, REAPI_ENRICH_MAX, MAX_UNITS. Paid pulls stay off until those caps are set above 0.
+name: Deploy
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_HOST: ${{ secrets.DEPLOY_HOST != '' }}
+    steps:
+      - name: Check secrets
+        if: env.HAS_HOST != 'true'
+        run: echo "::notice::DEPLOY_HOST is not set, so there is nowhere to deploy yet." && exit 0
+      - uses: actions/checkout@v4
+        if: env.HAS_HOST == 'true'
+      - name: Write .env from secrets
+        if: env.HAS_HOST == 'true'
+        run: |
+          umask 077
+          cat > .env <<ENV
+          DB_PASSWORD=${{ secrets.DB_PASSWORD }}
+          CRM_PASSWORD=${{ secrets.CRM_PASSWORD }}
+          CRM_API_KEY=${{ secrets.CRM_API_KEY }}
+          REAPI_KEY=${{ secrets.REAPI_KEY }}
+          MAX_UNITS=${{ vars.MAX_UNITS || '3' }}
+          TARGET_COUNTY=${{ vars.TARGET_COUNTY || 'Monterey' }}
+          COUNTY_GIS_ENABLED=${{ vars.COUNTY_GIS_ENABLED || 'false' }}
+          REAPI_MAX_PER_RUN=${{ vars.REAPI_MAX_PER_RUN || '0' }}
+          REAPI_ENRICH_MAX=${{ vars.REAPI_ENRICH_MAX || '0' }}
+          ENV
+          sed -i 's/^ *//' .env
+      - name: Copy and start
+        if: env.HAS_HOST == 'true'
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          mkdir -p ~/.ssh && echo "$KEY" > ~/.ssh/id && chmod 600 ~/.ssh/id
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts
+          tar czf /tmp/app.tgz --exclude=.git --exclude=node_modules .
+          scp -i ~/.ssh/id /tmp/app.tgz "$USER@$HOST:/tmp/wholesale-crm.tgz"
+          ssh -i ~/.ssh/id "$USER@$HOST" 'mkdir -p ~/wholesale-crm && tar xzf /tmp/wholesale-crm.tgz -C ~/wholesale-crm && cd ~/wholesale-crm && docker compose up -d --build'
