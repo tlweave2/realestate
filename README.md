@@ -48,7 +48,7 @@ Local development: `npm install`, point `DATABASE_URL` at a Postgres 16, then `n
 
 | Source | How |
 | --- | --- |
-| County tax default or auction list (PDF) | `python3 -I scripts/parse_tax_list.py default list.pdf > list.csv` (or `default_situs`, `auction`), then upload on the Import page or `npm run import:tax -- list.csv --county Monterey --kind default --fy 2024` |
+| County tax default or auction list (PDF) | Upload the PDF itself on the Import page, or from a shell `python3 -I scripts/parse_tax_list.py default list.pdf > list.csv` (or `default_situs`, `auction`), then `npm run import:tax -- list.csv --county Monterey --kind default --fy 2024` |
 | Any property CSV (PropStream, PropertyRadar, assessor file, hand-made) | Import page, or `npm run import:csv -- file.csv --county Monterey`. Columns are matched by name; APN is required. |
 | Trustee sale notices | Paste the legal notice text on the Import page. Each becomes a notice-of-sale signal with the sale date, and the unpaid balance is used as the loan. |
 | One home by hand | Add page. |

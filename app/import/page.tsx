@@ -7,6 +7,24 @@ import { rescore } from "@/lib/rescore";
 import { parseCsv } from "@/lib/sources/csv";
 import { parseTaxListCsv } from "@/lib/sources/taxList";
 import { noticesToRecords, parseTrusteeNotices } from "@/lib/sources/trusteeNotices";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+// A county PDF goes through scripts/parse_tax_list.py (python3 + pdfplumber are in the Docker image).
+async function pdfToCsv(file: File, layout: string) {
+  const dir = await mkdtemp(join(tmpdir(), "taxlist-"));
+  try {
+    const path = join(dir, "list.pdf");
+    await writeFile(path, Buffer.from(await file.arrayBuffer()));
+    const { stdout } = await promisify(execFile)("python3", ["-I", join(process.cwd(), "scripts/parse_tax_list.py"), layout, path], { maxBuffer: 64 * 1024 * 1024, timeout: 300_000 });
+    return stdout;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +49,18 @@ async function importTax(form: FormData) {
   "use server";
   const file = form.get("file") as File | null;
   if (!file || !file.size) return;
-  const kind = form.get("kind") === "auction" ? "auction" : "default";
-  const records = parseTaxListCsv(await file.text(), {
+  const layout = ["default", "default_situs", "auction"].includes(String(form.get("kind"))) ? String(form.get("kind")) : "default";
+  const kind = layout === "auction" ? "auction" : "default";
+  const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  let text: string;
+  try {
+    text = isPdf ? await pdfToCsv(file, layout) : await file.text();
+  } catch (e) {
+    await db.insert(s.imports).values({ source: `county-tax-${kind}`, file: file.name, errors: [`Couldn't read the PDF: ${(e as Error).message.slice(0, 300)}`] });
+    revalidatePath("/import");
+    redirect("/import");
+  }
+  const records = parseTaxListCsv(text, {
     county: String(form.get("county") || "Monterey"),
     kind,
     defaultedFiscalYear: Number(form.get("fy")) || undefined,
@@ -77,13 +105,13 @@ export default async function Import() {
         <div className="card">
           <h2>County tax list</h2>
           <p className="muted">
-            The CSV made by <code>scripts/parse_tax_list.py</code> from the county PDF (columns apn, owner, amount, address).
+            The county&apos;s PDF as published, or a CSV with columns apn, owner, amount, address. Pick the list type that matches the PDF.
           </p>
           <form action={importTax} className="inline">
-            <label>File<input type="file" name="file" accept=".csv,text/csv" required /></label>
+            <label>File<input type="file" name="file" accept=".pdf,application/pdf,.csv,text/csv" required /></label>
             <label>County<input name="county" defaultValue="Monterey" /></label>
             <label>List
-              <select name="kind"><option value="default">Tax default</option><option value="auction">Tax auction</option></select>
+              <select name="kind"><option value="default">Tax default</option><option value="default_situs">Tax default, with addresses</option><option value="auction">Tax auction</option></select>
             </label>
             <label>Defaulted fiscal year<input name="fy" type="number" placeholder="2024" style={{ width: 90 }} /></label>
             <label>Auction date<input name="saleDate" type="date" /></label>
