@@ -16,12 +16,19 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 export default async function Leads({ searchParams }: { searchParams: Search }) {
   const q = await searchParams;
   const one = (k: string) => (Array.isArray(q[k]) ? q[k]![0] : q[k]) ?? "";
-  const county = one("county"), stage = one("stage"), signal = one("signal"), text = one("q");
+  const county = one("county"), stage = one("stage"), signal = one("signal"), text = one("q"), city = one("city");
+  // Owners: people only by default; LLC-, trust- and company-owned homes have their own view.
+  const owners = ["people", "entities", "all"].includes(one("owners")) ? one("owners") : "people";
+  const rules = one("rules") !== "any"; // default: only homes that meet the lead rules
   const minScore = Number(one("min")) || 0;
   const page = Math.max(1, Number(one("page")) || 1);
   const per = 100;
 
   const counties = await sql<{ county: string }[]>`select distinct county from properties order by county`;
+  const cities = await sql<{ city: string; n: number }[]>`
+    select initcap(p.city) city, count(*)::int n from properties p join leads l on l.property_id = p.id
+    where p.city is not null and l.stage not in ('DEAD', 'CLOSED') ${county ? sql`and p.county = ${county}` : sql``}
+    group by initcap(p.city) order by n desc`;
   const rows = await sql<Row[]>`
     select p.id, p.apn, p.county, p.address, p.city, p.zip, p.units, p.beds, p.baths, p.sqft,
            s.total, s.motivation, s.deal, s.quality, s.flags,
@@ -34,6 +41,9 @@ export default async function Leads({ searchParams }: { searchParams: Search }) 
     left join scores s on s.property_id = p.id
     where true
       ${county ? sql`and p.county = ${county}` : sql``}
+      ${city ? sql`and initcap(p.city) = ${city}` : sql``}
+      ${owners === "people" ? sql`and not coalesce(s.flags, '[]'::jsonb) ? 'ENTITY_OWNER'` : owners === "entities" ? sql`and s.flags ? 'ENTITY_OWNER'` : sql``}
+      ${rules ? sql`and s.flags ? 'MEETS_RULES'` : sql``}
       ${stage ? sql`and l.stage = ${stage}` : sql`and l.stage not in ('DEAD', 'CLOSED')`}
       ${signal ? sql`and exists (select 1 from distress_events e where e.property_id = p.id and e.active and e.type = ${signal})` : sql``}
       ${minScore ? sql`and coalesce(s.total, 0) >= ${minScore}` : sql``}
@@ -45,7 +55,7 @@ export default async function Leads({ searchParams }: { searchParams: Search }) 
   const more = rows.length > per;
   const shown = rows.slice(0, per);
   const link = (p: number) => {
-    const u = new URLSearchParams(Object.entries({ county, stage, signal, q: text, min: minScore ? String(minScore) : "" }).filter(([, v]) => v));
+    const u = new URLSearchParams(Object.entries({ county, city, owners: owners === "people" ? "" : owners, rules: rules ? "" : "any", stage, signal, q: text, min: minScore ? String(minScore) : "" }).filter(([, v]) => v));
     u.set("page", String(p));
     return `/?${u}`;
   };
@@ -58,6 +68,25 @@ export default async function Leads({ searchParams }: { searchParams: Search }) 
           <select name="county" defaultValue={county}>
             <option value="">All</option>
             {counties.map((c) => <option key={c.county}>{c.county}</option>)}
+          </select>
+        </label>
+        <label>City
+          <select name="city" defaultValue={city}>
+            <option value="">All</option>
+            {cities.map((c) => <option key={c.city} value={c.city}>{c.city} ({c.n})</option>)}
+          </select>
+        </label>
+        <label>Owners
+          <select name="owners" defaultValue={owners}>
+            <option value="people">People only</option>
+            <option value="entities">LLC, trust and company</option>
+            <option value="all">All</option>
+          </select>
+        </label>
+        <label>Rules
+          <select name="rules" defaultValue={rules ? "" : "any"}>
+            <option value="">Meets my rules</option>
+            <option value="any">Everything</option>
           </select>
         </label>
         <label>Stage
