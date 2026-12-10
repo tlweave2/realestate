@@ -20,7 +20,8 @@ async function skip(form: FormData) {
   revalidatePath("/call");
 }
 
-export default async function Call() {
+export default async function Call({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const city = (await searchParams).city ?? "";
   // Leads due for a call: not dead or closed, not do-not-contact, follow-up due (or never set),
   // at least one number that isn't wrong or do-not-call, and not already called or skipped today.
   const queue = await sql<Row[]>`
@@ -30,6 +31,7 @@ export default async function Call() {
       (select sum(e.amount) from distress_events e where e.property_id = p.id and e.active and e.type = 'TAX_DEFAULT') tax_owed
     from leads l join properties p on p.id = l.property_id left join scores sc on sc.property_id = p.id
     where l.stage not in ('DEAD', 'CLOSED') and not l.do_not_contact
+      and not coalesce(sc.flags, '[]'::jsonb) ? 'ENTITY_OWNER' ${city ? sql`and initcap(p.city) = ${city}` : sql``}
       and (l.next_follow_up is null or l.next_follow_up <= ${TODAY})
       and exists (select 1 from property_owners po join contacts c on c.owner_id = po.owner_id
                   where po.property_id = p.id and c.phone is not null and c.phone_status not in ('WRONG', 'DNC'))
@@ -43,6 +45,9 @@ export default async function Call() {
       and not exists (select 1 from property_owners po join contacts c on c.owner_id = po.owner_id
                       where po.property_id = l.property_id and c.phone is not null and c.phone_status not in ('WRONG', 'DNC'))`;
 
+  const cities = await sql<{ city: string }[]>`
+    select distinct initcap(p.city) city from properties p join leads l on l.property_id = p.id
+    where p.city is not null and l.stage not in ('DEAD', 'CLOSED') order by 1`;
   const cur = queue[0];
   if (!cur) {
     return (
@@ -66,7 +71,16 @@ export default async function Call() {
 
   return (
     <>
-      <h1>Call <span className="muted">{queue.length > 10 ? "10+" : queue.length} due today</span></h1>
+      <h1>Call <span className="muted">{queue.length > 10 ? "10+" : queue.length} due today{city ? ` in ${city}` : ""}</span></h1>
+      <form className="inline" style={{ marginBottom: 10 }}>
+        <label>City
+          <select name="city" defaultValue={city}>
+            <option value="">All cities</option>
+            {cities.map((c) => <option key={c.city} value={c.city}>{c.city}</option>)}
+          </select>
+        </label>
+        <button className="small">Go</button>
+      </form>
       <div className="grid">
         <div className="card">
           <h2 style={{ marginTop: 0 }}><Link href={`/properties/${cur.property_id}`}>{cur.address ?? `APN ${cur.apn}`}</Link> <span className="score">{cur.total ?? "–"}</span></h2>
@@ -74,10 +88,12 @@ export default async function Call() {
             {cur.tax_owed ? ` · ${money(cur.tax_owed)} back taxes` : ""}</p>
           <p>{(cur.signals ?? []).map((t) => <span key={t} className="badge hot">{EVENT_LABEL[t] ?? t}</span>)}</p>
           <div className="script">
-            Hi, is this {name ?? "the owner"}? This is {CALLER}, I'm local here on the Peninsula. I'm calling about {street}.
-            I buy houses as-is for cash, no repairs or cleanup and no agent fees. Would you ever consider an offer on it?
+            Hi, is this {name ?? "the owner"}? This is {CALLER}, I'm local here. I'm calling about {street}.
+            I buy houses as-is for cash. Is there any reason you would want to sell?
           </div>
-          <p className="muted">If yes: ask about condition, how soon they'd want to move, and what price would work. If it's a relative: ask who is handling the house now.</p>
+          <p className="muted"><b>Goal: set a meeting.</b> Cover the big 4 in order: <b>Motivation</b> (why sell?), <b>Timeline</b> (how soon?),
+            <b>Condition</b> (what needs work?), <b>Price</b> (what would work for you?). Then: &ldquo;Can I come by and take a look this week?&rdquo;
+            If it&rsquo;s a relative: ask who is handling the house now.</p>
           {last.length > 0 && <p className="muted">Last: {last.map((a) => `${a.at} ${a.outcome ?? a.kind}`).join(" · ")}</p>}
           <form action={skip}><input type="hidden" name="leadId" value={cur.lead_id} /><button className="small plain">Skip for today</button></form>
         </div>
