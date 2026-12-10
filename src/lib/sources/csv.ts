@@ -36,7 +36,30 @@ const ALIASES: Record<string, string[]> = {
   taxAmount: ["taxamount", "amounttoredeem", "delinquentamount", "taxesowed"],
   liens: ["liens", "liencount", "involuntaryliens"],
   lienAmount: ["lienamount", "totallienamount"],
+  taxYearsBehind: ["taxyearsbehind", "yearsdelinquent", "yrstaxdelinquent", "yearstaxdelinquent", "yearsbehind"],
+  acquiredYear: ["acquiredyear", "purchaseyear", "ownedsince", "saleyear", "lastsaleyear"],
+  deceased: ["ownerdeceased", "deceased"],
+  lead: ["lead", "islead", "makelead"],
+  notes: ["notes", "callnotes", "lognotes"],
+  followUp: ["followup", "followupdate", "nextfollowup"],
+  condition: ["condition", "conditionscore"],
+  conditionSigns: ["conditionsigns", "signs"],
+  relatives: ["relatives", "relativesheirs", "heirs"],
 };
+
+/** "Jane Doe [daughter]: 831-555-0101, 831-555-0102 || Bob Doe [heir]" -> contacts. */
+export function parseRelatives(v?: string) {
+  if (!v) return [];
+  return v.split("||").map((part) => {
+    const m = part.trim().match(/^([^\[:]+?)\s*(?:\[([^\]]+)\])?\s*(?::\s*(.*))?$/);
+    if (!m || !m[1].trim()) return null;
+    const phones = (m[3] ?? "").split(/[,;]/).map((x) => x.trim()).filter((x) => x.replace(/\D/g, "").length >= 10);
+    // The bracket holds the relation: "heir" or "owner" as is; anything else ("son", "sister, 64") is a relative, kept as a note.
+    const rel = (m[2] ?? "").trim();
+    const kind = /^(heir|owner)$/i.test(rel) ? rel.toLowerCase() : "relative";
+    return { name: m[1].trim(), relation: kind, note: kind === "relative" && rel && !/^relative$/i.test(rel) ? rel : null, phones };
+  }).filter((x): x is NonNullable<typeof x> => !!x);
+}
 
 const num = (v?: string) => {
   if (v == null || v === "") return null;
@@ -82,9 +105,10 @@ export function parseCsv(text: string, defaults: { county?: string; state?: stri
   const records: NormalizedRecord[] = [];
   const problems: string[] = [];
   data.forEach((row, i) => {
-    const apn = get(row, "apn");
+    const apn = get(row, "apn") ?? "";
     const county = get(row, "county") || defaults.county;
-    if (!apn || !county) { problems.push(`row ${i + 2}: missing ${!apn ? "APN" : "county"}`); return; }
+    // No APN is fine when there's a street address: the home is matched by address instead.
+    if ((!apn && !/^\d/.test(get(row, "address") ?? "")) || !county) { problems.push(`row ${i + 2}: missing ${!county ? "county" : "APN or street address"}`); return; }
     const typeRaw = get(row, "type");
     const units = num(get(row, "units")) ?? unitsFromType(typeRaw) ?? 1;
     const events: NormalizedEvent[] = [];
@@ -93,8 +117,9 @@ export function parseCsv(text: string, defaults: { county?: string; state?: stri
     const auction = isoDate(get(row, "auctionDate"));
     if (auction) events.push({ type: "NOTICE_OF_SALE", saleDate: auction });
     const tdYear = num(get(row, "taxDelinquentYear"));
-    if (tdYear || bool(get(row, "taxDelinquent")))
-      events.push({ type: "TAX_DEFAULT", amount: num(get(row, "taxAmount")), yearsBehind: tdYear ? Math.max(1, new Date().getFullYear() - tdYear) : 1 });
+    const tdBehind = num(get(row, "taxYearsBehind"));
+    if (tdYear || tdBehind || bool(get(row, "taxDelinquent")) || num(get(row, "taxAmount")))
+      events.push({ type: "TAX_DEFAULT", amount: num(get(row, "taxAmount")), yearsBehind: tdBehind ?? (tdYear ? Math.max(1, new Date().getFullYear() - tdYear) : 1) });
     const liens = num(get(row, "liens"));
     if (liens) for (let n = 0; n < liens; n++)
       events.push({ type: "INVOLUNTARY_LIEN", amount: n === 0 ? num(get(row, "lienAmount")) : null, docNumber: `csv-lien-${n}` });
@@ -108,11 +133,18 @@ export function parseCsv(text: string, defaults: { county?: string; state?: stri
       lotSqft: num(get(row, "lotSqft")), yearBuilt: num(get(row, "yearBuilt")),
       vacant: bool(get(row, "vacant")), ownerOccupied: bool(get(row, "ownerOccupied")),
       owner: ownerName ? {
-        name: ownerName, mailAddress: get(row, "mailAddress"), yearsOwned: num(get(row, "yearsOwned")),
+        name: ownerName, mailAddress: get(row, "mailAddress"), yearsOwned: num(get(row, "yearsOwned")), deceased: bool(get(row, "deceased")) ?? undefined,
         phones: phoneCols.map((h) => row[h]?.trim() ?? "").filter((v) => v.replace(/\D/g, "").length >= 10),
       } : null,
       fin: { estValue: num(get(row, "estValue")), arv: num(get(row, "arv")), loanBalance: num(get(row, "loanBalance")), equityPct: num(get(row, "equityPct")) },
       events,
+      acquiredYear: (() => { const y = Number((get(row, "acquiredYear") ?? "").match(/(18|19|20)\d\d/)?.[0]); return y || null; })(),
+      makeLead: bool(get(row, "lead")) ?? undefined,
+      notes: (get(row, "notes") ?? "").split("||").map((x) => x.trim()).filter(Boolean),
+      followUp: isoDate(get(row, "followUp")),
+      condition: (() => { const c = num(get(row, "condition")); return c && c >= 1 && c <= 5 ? Math.round(c) : null; })(),
+      conditionSigns: (get(row, "conditionSigns") ?? "").split(/[;,]/).map((x) => x.trim().toUpperCase()).filter(Boolean),
+      relatives: parseRelatives(get(row, "relatives")),
     });
   });
   return { records, problems, mapped: map };
