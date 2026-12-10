@@ -82,3 +82,33 @@ describe("normalizers", () => {
     expect(normCounty("monterey county")).toBe("Monterey");
   });
 });
+
+describe("address matching and lead-sheet columns", () => {
+  it("gives the same key to the same street address written different ways", async () => {
+    const { addressKey } = await import("@/lib/ingest");
+    expect(addressKey("19 Ocean Pines Ln # N")).toBe(addressKey("19 OCEAN PINES LANE N, Pebble Beach, CA"));
+    expect(addressKey("1260 3rd Street")).toBe("1260 3RD ST");
+    expect(addressKey("1260 THIRD STREET")).toBe("1260 3RD ST");
+    expect(addressKey("PO Box 12")).toBeNull();
+  });
+  it("imports rows with an address but no APN, with notes, relatives and condition", () => {
+    const csv = [
+      "Address,City,ZIP,State,County,Owner,Phone 1,Relatives,Notes,Condition,Condition Signs,Lead,Tax Years Behind,Tax Amount,Owned Since",
+      '1260 3rd St,Monterey,93940,CA,Monterey,"HARVEY,DIANE",831-645-9111,"Amy Harvey [daughter]: 831-555-0110 || Bob Harvey [heir]",12/3 no answer || texted,2,ROOF;TRASH,yes,4,"$8,022",1983-05-01',
+    ].join("\n");
+    const { records, problems } = parseCsv(csv, { county: "Monterey" });
+    expect(problems).toEqual([]);
+    const [r] = records;
+    expect(r.apn).toBe("");
+    expect(r.makeLead).toBe(true);
+    expect(r.notes).toEqual(["12/3 no answer", "texted"]);
+    expect(r.condition).toBe(2);
+    expect(r.conditionSigns).toEqual(["ROOF", "TRASH"]);
+    expect(r.acquiredYear).toBe(1983);
+    expect(r.events).toEqual([{ type: "TAX_DEFAULT", amount: 8022, yearsBehind: 4 }]);
+    expect(r.relatives).toEqual([
+      { name: "Amy Harvey", relation: "relative", note: "daughter", phones: ["831-555-0110"] },
+      { name: "Bob Harvey", relation: "heir", note: null, phones: [] },
+    ]);
+  });
+});

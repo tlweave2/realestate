@@ -84,3 +84,23 @@ describe("score", () => {
     expect(s.motivation).toBe(0);
   });
 });
+
+describe("lead rules", () => {
+  const now = new Date("2026-12-01T00:00:00Z");
+  const b = { units: 1, events: [] as { type: string; recordedAt?: string; yearsBehind?: number; amount?: number }[] };
+  it("flags LLC and trust owners but not people", () => {
+    expect(score({ ...b, owner: { name: "SEASIDE HOLDINGS LLC" } }, now).flags).toContain("ENTITY_OWNER");
+    expect(score({ ...b, owner: { name: "SMITH JOHN TR" } }, now).flags).toContain("ENTITY_OWNER");
+    expect(score({ ...b, owner: { name: "HARVEY,DIANE" } }, now).flags).not.toContain("ENTITY_OWNER");
+  });
+  it("meets the rules with 10+ years owned or 3+ years behind on taxes, and 85%+ equity", () => {
+    expect(score({ ...b, acquiredYear: 2010 }, now).flags).toContain("MEETS_RULES");
+    expect(score({ ...b, acquiredYear: 2022, events: [{ type: "TAX_DEFAULT", yearsBehind: 3 }] }, now).flags).toContain("MEETS_RULES");
+    expect(score({ ...b, acquiredYear: 2022, events: [{ type: "TAX_DEFAULT", yearsBehind: 1 }] }, now).flags).not.toContain("MEETS_RULES");
+    expect(score({ ...b, acquiredYear: 2000, fin: { equityPct: 60 } }, now).flags).not.toContain("MEETS_RULES");
+  });
+  it("ignores pre-foreclosures filed more than a year ago", () => {
+    expect(score({ ...b, events: [{ type: "NOD", recordedAt: "2025-06-01" }] }, now).motivation).toBe(0);
+    expect(score({ ...b, events: [{ type: "NOD", recordedAt: "2026-05-01" }] }, now).motivation).toBe(15);
+  });
+});
