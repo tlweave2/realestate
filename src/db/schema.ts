@@ -31,13 +31,14 @@ export const properties = pgTable("properties", {
   vacant: boolean("vacant").default(false),
   ownerOccupied: boolean("owner_occupied"),
   condition: integer("condition"),       // 1-5, from a drive-by: 1 = rough, 5 = like new
+  addrKey: text("addr_key"),             // normalized street address, for merging homes that have no APN (see addressKey in ingest.ts)
   conditionSigns: jsonb("condition_signs").$type<string[]>().notNull().default([]), // keys of CONDITION_SIGNS in score.ts
   landUse: text("land_use"),              // county land use code
   buildingType: text("building_type"),    // county building type, e.g. "Single Family Residence"
   acquiredYear: integer("acquired_year"), // year of the current vesting deed
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-}, (t) => [uniqueIndex("prop_apn_county").on(t.apn, t.county, t.state)]);
+}, (t) => [uniqueIndex("prop_apn_county").on(t.apn, t.county, t.state), index("prop_addr_key").on(t.addrKey)]);
 
 export const owners = pgTable("owners", {
   id: serial("id").primaryKey(),
